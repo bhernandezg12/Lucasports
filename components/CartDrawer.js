@@ -1,6 +1,7 @@
 'use client';
 import { X, Trash2, Plus, Minus, MessageCircle, ShoppingBag } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
+import Link from 'next/link';
 
 const WA_NUMBER = '573174721539';
 
@@ -177,6 +178,7 @@ export default function CartDrawer() {
               </span>
             </div>
 
+            <Link href="/carrito" onClick={()=>setIsOpen(false)} className="btn-primary" style={{width:"100%",justifyContent:"center",marginBottom:10}}>Continuar con la compra</Link>
             <button onClick={handleWhatsApp} className="btn-whatsapp" style={{ width: '100%', justifyContent: 'center', padding: '16px', fontSize: '0.95rem' }}>
               <MessageCircle size={16} />
               Pedir por WhatsApp
@@ -190,3 +192,4 @@ export default function CartDrawer() {
     </>
   );
 }
+

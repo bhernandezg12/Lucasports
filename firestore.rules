@@ -1,45 +1,78 @@
-// ═══════════════════════════════════════════════════════════════════════
-// REGLAS DE SEGURIDAD FIRESTORE - Lucasports
-// ═══════════════════════════════════════════════════════════════════════
-// Cópialas y pégalas en: Firebase Console → Firestore Database → Rules
-// URL: https://console.firebase.google.com/project/_/firestore/rules
-// ═══════════════════════════════════════════════════════════════════════
-
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Productos: lectura pública, escritura abierta (MVP sin auth)
-    match /productos/{doc} {
-      allow read: if true;
-      allow write: if true;
+    function signedIn() { return request.auth != null; }
+    function admin() {
+      return signedIn() && exists(/databases/$(database)/documents/administradores/$(request.auth.uid));
     }
-
-    // Slides del hero: lectura pública, escritura abierta (MVP)
-    match /banners_hero/{doc} {
-      allow read: if true;
-      allow write: if true;
+    function validCustomer(c) {
+      return c is map && c.keys().hasOnly(['nombre','telefono','ciudad','barrio','direccion','notas'])
+        && c.nombre is string && c.nombre.size() >= 2 && c.nombre.size() <= 120
+        && c.telefono is string && c.telefono.size() >= 7 && c.telefono.size() <= 30
+        && c.ciudad in ['Manizales','Villamaría']
+        && c.barrio is string && c.barrio.size() >= 1 && c.barrio.size() <= 100
+        && c.direccion is string && c.direccion.size() >= 4 && c.direccion.size() <= 200
+        && c.notas is string && c.notas.size() <= 300;
     }
-
-    // Configuración (banner publicitario, etc.): lectura pública, escritura abierta
-    match /config/{doc} {
-      allow read: if true;
-      allow write: if true;
+    function validLine(l) {
+      return l is map && l.keys().hasOnly(['id','nombre','size','quantity','precio'])
+        && l.id is string && l.id.size() > 0 && l.id.size() <= 150
+        && l.id.matches('^[^/]+$')
+        && l.nombre is string && l.nombre.size() > 0 && l.nombre.size() <= 200
+        && l.size is string && l.size.size() > 0 && l.size.size() <= 20
+        && l.quantity is int && l.quantity >= 1 && l.quantity <= 100
+        && l.precio is int && l.precio > 0 && l.precio <= 10000000;
     }
-
-    // Todo lo demás: bloqueado por defecto
-    match /{document=**} {
-      allow read, write: if false;
+    function validLines(ls) {
+      return ls is list && ls.size() >= 1 && ls.size() <= 20
+        && (ls.size() <= 0 || validLine(ls[0]))
+        && (ls.size() <= 1 || validLine(ls[1]))
+        && (ls.size() <= 2 || validLine(ls[2]))
+        && (ls.size() <= 3 || validLine(ls[3]))
+        && (ls.size() <= 4 || validLine(ls[4]))
+        && (ls.size() <= 5 || validLine(ls[5]))
+        && (ls.size() <= 6 || validLine(ls[6]))
+        && (ls.size() <= 7 || validLine(ls[7]))
+        && (ls.size() <= 8 || validLine(ls[8]))
+        && (ls.size() <= 9 || validLine(ls[9]))
+        && (ls.size() <= 10 || validLine(ls[10]))
+        && (ls.size() <= 11 || validLine(ls[11]))
+        && (ls.size() <= 12 || validLine(ls[12]))
+        && (ls.size() <= 13 || validLine(ls[13]))
+        && (ls.size() <= 14 || validLine(ls[14]))
+        && (ls.size() <= 15 || validLine(ls[15]))
+        && (ls.size() <= 16 || validLine(ls[16]))
+        && (ls.size() <= 17 || validLine(ls[17]))
+        && (ls.size() <= 18 || validLine(ls[18]))
+        && (ls.size() <= 19 || validLine(ls[19]));
     }
+    function pendingOrder() {
+      let d = request.resource.data;
+      return signedIn() && d.keys().hasOnly(['ownerUid','customer','payment','reference','lines','subtotal','descuento','domicilio','total','status','createdAt'])
+        && d.ownerUid == request.auth.uid && d.status == 'pendiente'
+        && d.payment in ['transferencia','contraentrega'] && validCustomer(d.customer)
+        && d.reference is string && d.reference.size() <= 120
+        && validLines(d.lines)
+        && d.subtotal is int && d.subtotal > 0 && d.subtotal <= 100000000
+        && d.descuento is int && d.descuento >= 0 && d.descuento <= d.subtotal
+        && d.domicilio == (d.customer.ciudad == "Manizales" ? 5000 : 8000) && d.total == d.subtotal - d.descuento + d.domicilio
+        && d.createdAt == request.time;
+    }
+    match /administradores/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    match /productos/{id} { allow read: if true; allow write: if admin(); }
+    match /banners_hero/{id} { allow read: if true; allow write: if admin(); }
+    match /config/{id} { allow read: if true; allow write: if admin(); }
+    match /control/{id} { allow read, write: if admin(); }
+    match /pedidos/{id} {
+      allow get: if admin() || (signedIn() && (!exists(/databases/$(database)/documents/pedidos/$(id)) || resource.data.ownerUid == request.auth.uid));
+      allow list: if admin();
+      allow create: if admin() || pendingOrder();
+      allow update: if admin();
+      allow delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════
-// NOTA DE SEGURIDAD:
-// "allow write: if true" permite que cualquiera con la URL del sitio
-// escriba en Firestore. Esto es aceptable en MVP porque el panel /admin
-// exige contraseña en el cliente, pero un usuario técnico podría escribir
-// desde consola. Para producción real, migra a Firebase Auth y usa
-// "allow write: if request.auth != null && request.auth.token.admin == true".
-// ═══════════════════════════════════════════════════════════════════════

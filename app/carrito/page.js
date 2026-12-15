@@ -1,28 +1,17 @@
 'use client';
 import { useCart } from '@/context/CartContext';
-import { Trash2, Plus, Minus, MessageCircle, ShoppingBag } from 'lucide-react';
+import { Trash2, Plus, Minus, ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
+import Checkout from '@/components/Checkout';
+import { useEffect,useState } from 'react';
 
-const WA_NUMBER = '573174721539';
 
 export default function CarritoPage() {
   const { cart, total, removeFromCart, updateQuantity, clearCart, itemCount } = useCart();
 
-  const handleEnviarWhatsApp = () => {
-    if (cart.length === 0) return;
-    const lineas = cart.map(item =>
-      `• ${item.nombre}\n  Talla: ${item.size} | Cant: ${item.quantity} | $${(item.precio * item.quantity).toLocaleString('es-CO')} COP`
-    ).join('\n\n');
-    const mensaje =
-      `¡Hola Lucasports! Quiero hacer este pedido:\n\n` +
-      `━━━━━ MI PEDIDO ━━━━━\n\n${lineas}\n\n` +
-      `─────────────────────\n` +
-      `TOTAL: $${total.toLocaleString('es-CO')} COP\n` +
-      `(+ costo de envío a convenir)\n\n` +
-      `📦 Pago contra entrega\n\nPor favor confirmen disponibilidad. ¡Gracias! 🙏`;
-    window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(mensaje)}`, '_blank');
-  };
 
+  const [lastOrder,setLastOrder]=useState('');
+  useEffect(()=>{Promise.resolve().then(()=>{try {setLastOrder(localStorage.getItem('lucasports-last-order')||'');}catch{}});},[]);
   if (cart.length === 0) {
     return (
       <div style={{
@@ -45,6 +34,7 @@ export default function CarritoPage() {
           <Link href="/productos" style={{ textDecoration: 'none' }}>
             <button className="btn-primary">Ver tienda</button>
           </Link>
+          {lastOrder&&<p style={{marginTop:16}}><Link href={'/pedido/'+lastOrder}>Consultar mi último pedido</Link></p>}
         </div>
       </div>
     );
@@ -70,7 +60,7 @@ export default function CarritoPage() {
             Tu pedido
           </h1>
           <p style={{ color: 'var(--muted)', marginTop: 8, fontSize: '0.9rem' }}>
-            Revísalo y envíanoslo por WhatsApp para confirmar.
+            Revísalo, elige la entrega y completa tu pedido.
           </p>
         </div>
 
@@ -218,34 +208,15 @@ export default function CarritoPage() {
               )}
 
               <p style={{ color: 'var(--muted)', fontSize: '0.78rem' }}>
-                + Costo de envío a coordinar por WhatsApp
+                Domicilio: Manizales $5.000 · Villamaría $8.000
               </p>
             </div>
 
-            <div style={{
-              background: '#F0FDF4', border: '1px solid #BBF7D0',
-              borderRadius: 12, padding: '14px 16px',
-            }}>
-              <p style={{ color: '#166534', fontWeight: 700, fontSize: '0.88rem', marginBottom: 4 }}>
-                💵 Pago contra entrega
-              </p>
-              <p style={{ color: '#166534', fontSize: '0.78rem', lineHeight: 1.5, opacity: 0.85 }}>
-                No pagas nada por adelantado. Pagas al recibir el paquete en tu casa.
-              </p>
-            </div>
-
-            <button onClick={handleEnviarWhatsApp} className="btn-whatsapp" style={{ padding: '18px', fontSize: '1rem', justifyContent: 'center' }}>
-              <MessageCircle size={18} />
-              Enviar pedido por WhatsApp
-            </button>
-
-            <p style={{ color: 'var(--muted-2)', fontSize: '0.75rem', textAlign: 'center', lineHeight: 1.5 }}>
-              Se abrirá WhatsApp con tu pedido listo para enviar a{' '}
-              <strong style={{ color: 'var(--muted)' }}>317 472 1539</strong>
-            </p>
+            <Checkout cart={cart} clearCart={clearCart} />
           </div>
         </div>
       </div>
     </div>
   );
 }
+

@@ -1,11 +1,10 @@
 'use client';
 import { useState } from 'react';
 import { ShoppingBag, MessageCircle, ChevronLeft, ChevronRight, Heart } from 'lucide-react';
+import { availableSizes } from '@/lib/sales.mjs';
 import { useCart } from '@/context/CartContext';
 import Link from 'next/link';
 
-const TALLAS_DEFAULT = ['S', 'M', 'L', 'XL', 'XXL'];
-const TALLAS_INFANTIL_DEFAULT = ['10', '12', '14', '16', '18'];
 const WA_NUMBER = '573174721539';
 
 export default function ProductCard({ product }) {
@@ -25,23 +24,20 @@ export default function ProductCard({ product }) {
   const fotoSiguiente = (e) => { stop(e); setFotoActual(p => p === fotos.length - 1 ? 0 : p + 1); };
 
   const handleAddToCart = () => {
-    if (!selectedSize) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
+    if (!selectedSize || !availableSizes(product).includes(selectedSize)) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
     addToCart(product, selectedSize);
     setAdded(true);
     setTimeout(() => setAdded(false), 2500);
   };
 
   const handleDirectWA = () => {
-    if (!selectedSize) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
+    if (!selectedSize || !availableSizes(product).includes(selectedSize)) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
     const precio = product.precio > 0 ? `$${product.precio.toLocaleString('es-CO')} COP` : 'precio a consultar';
     const mensaje = `¡Hola Lucasports!\n\nQuiero comprar:\n• ${product.nombre}\n• Talla: ${selectedSize}\n• Precio: ${precio}\n\n¿Me confirman disponibilidad? Pago contra entrega 🙏`;
     window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(mensaje)}`, '_blank');
   };
 
-  const esInfantil = (product.categoria || product.liga) === 'Infantil';
-  const tallas = product.tallas?.length > 0
-    ? product.tallas
-    : (esInfantil ? TALLAS_INFANTIL_DEFAULT : TALLAS_DEFAULT);
+  const tallas = availableSizes(product);
 
   return (
     <div className="card-producto">
@@ -184,7 +180,8 @@ export default function ProductCard({ product }) {
         {/* Selector tallas compacto */}
         <div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {tallas.map(t => (
+            {tallas.length===0&&<p style={{color:"var(--muted)"}}>Agotado</p>}
+                {tallas.map(t => (
               <button key={t} onClick={() => setSelectedSize(t)}
                 style={{
                   minWidth: 34, height: 30, padding: '0 10px',
@@ -242,3 +239,4 @@ export default function ProductCard({ product }) {
     </div>
   );
 }
+
