@@ -2,12 +2,12 @@
 import { use, useEffect, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { availableSizes } from '@/lib/sales.mjs';
 import { useCart } from '@/context/CartContext';
 import { ShoppingBag, MessageCircle, ChevronLeft, ChevronRight, ArrowLeft, Heart, Truck, ShieldCheck, CreditCard } from 'lucide-react';
 import Link from 'next/link';
 
 const WA = '573174721539';
-const TALLAS = ['S', 'M', 'L', 'XL', 'XXL'];
 
 export default function ProductoDetallePage({ params }) {
   // Next 15/16: params es Promise, usar `use()`
@@ -48,17 +48,17 @@ export default function ProductoDetallePage({ params }) {
   );
 
   const fotos = producto.imageUrls?.length > 0 ? producto.imageUrls : producto.imageUrl ? [producto.imageUrl] : [];
-  const tallas = producto.tallas?.length > 0 ? producto.tallas : TALLAS;
+  const tallas = availableSizes(producto);
 
   const handleAdd = () => {
-    if (!talla) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
+    if (!talla || !availableSizes(producto).includes(talla)) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
     addToCart(producto, talla);
     setAdded(true);
     setTimeout(() => setAdded(false), 2500);
   };
 
   const handleWA = () => {
-    if (!talla) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
+    if (!talla || !availableSizes(producto).includes(talla)) { setError('Selecciona una talla'); setTimeout(() => setError(''), 2500); return; }
     const precio = producto.precio > 0 ? `$${producto.precio.toLocaleString('es-CO')} COP` : 'precio a consultar';
     const msg = `¡Hola Lucasports!\n\nQuiero comprar:\n• ${producto.nombre}\n• Talla: ${talla}\n• Precio: ${precio}\n\n¿Confirman disponibilidad? Pago contra entrega 🙏`;
     window.open(`https://wa.me/${WA}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -229,6 +229,7 @@ export default function ProductoDetallePage({ params }) {
                 </a>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {tallas.length===0&&<p style={{color:"var(--muted)"}}>Agotado</p>}
                 {tallas.map(t => (
                   <button key={t} onClick={() => setTalla(t)}
                     style={{
@@ -317,3 +318,4 @@ export default function ProductoDetallePage({ params }) {
     </div>
   );
 }
+

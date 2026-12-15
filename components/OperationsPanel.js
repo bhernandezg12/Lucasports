@@ -1,0 +1,129 @@
+'use client';
+import { useEffect,useState } from 'react';
+import { collection, doc, getDoc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { amounts, money, cities, shippingFor, availableSizes } from '@/lib/sales.mjs';
+import { submitOrder, confirmOrder, cancelOrder } from '@/lib/orders';
+import { downloadInvoice } from '@/lib/invoice';
+import { CustomerFields } from './Checkout';
+
+const shell={padding:20,border:'1px solid var(--line)',borderRadius:12,background:'var(--surface)',display:'grid',gap:12};
+const inp={padding:10,border:'1px solid var(--line)',borderRadius:8,background:'var(--surface)',color:'var(--ink)',width:'100%'};
+const defaultIssuer={name:'',document:'',address:'',phone:'3174721539',email:''};
+const defaultBuyer={nombre:'',telefono:'',ciudad:'Venta directa',barrio:'',direccion:'',notas:''};
+function InventoryRow({product,reload}) {
+  const sizes=[...new Set([...(product.tallas?.length?product.tallas:availableSizes(product)),...Object.keys(product.stock||{})])];
+  const [stock,setStock]=useState(()=>Object.fromEntries(sizes.map(s=>[s,product.stock?.[s]??''])));
+  const [baseline,setBaseline]=useState(()=>JSON.stringify(product.stock||null));
+  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+  async function save(){
+    if(sizes.some(t=>stock[t]===''||!Number.isSafeInteger(Number(stock[t]))||Number(stock[t])<0)){setMessage('Ingresa cantidades enteras no negativas en todas las tallas.');return;}
+    setBusy(true);setMessage('');
+    try{
+      const newStock=Object.fromEntries(sizes.map(t=>[t,Number(stock[t])]));
+      await runTransaction(db,async tx=>{
+        const r=doc(db,'productos',product.id),snap=await tx.get(r);
+        if(!snap.exists())throw Error('El producto ya no existe.');
+        if(JSON.stringify(snap.data().stock||null)!==baseline)throw Error('El stock cambió por otra operación. Recarga antes de guardar.');
+        tx.update(r,{stock:newStock});
+      });
+      setBaseline(JSON.stringify(newStock));setMessage('Existencias actualizadas.');reload();
+    }catch(e){setMessage(e.message);}finally{setBusy(false);}
+  }
+  return <div style={shell}>
+    <div style={{display:'flex',gap:12,alignItems:'center'}}>
+      {product.imageUrl&&<img src={product.imageUrl} alt="" style={{width:48,height:60,objectFit:'cover',borderRadius:6}}/>}
+      <div><strong>{product.nombre}</strong><p>{product.stock?'Unidades actuales: '+Object.values(product.stock).reduce((a,b)=>a+Number(b),0):'Pendiente de cargar existencias'}</p></div>
+    </div>
+    <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+      {sizes.map(t=><label key={t} style={{width:75,fontSize:13}}>Talla {t}<input type="number" min="0" step="1" aria-label={'Existencias '+t} style={inp} value={stock[t]??''} onChange={e=>setStock({...stock,[t]:e.target.value})}/></label>)}
+    </div>
+    <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button className="btn-primary" disabled={busy} onClick={save}>Guardar existencias</button><button className="btn-outline" onClick={()=>{setStock(Object.fromEntries(sizes.map(s=>[s,product.stock?.[s]??''])));setBaseline(JSON.stringify(product.stock||null));setMessage('Datos recargados.');}}>Restablecer edición</button></div>
+    {message&&<p role="status">{message}</p>}
+  </div>;
+}
+function ManualSale({products}) {
+  const [customer,setCustomer]=useState(defaultBuyer),[payment,setPayment]=useState('efectivo'),[lines,setLines]=useState([]);
+  const [pid,setPid]=useState(''),[size,setSize]=useState(''),[quantity,setQuantity]=useState('1'),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+  const p=products.find(p=>p.id===pid);
+  function add(){
+    if(!p||!size||!Number.isSafeInteger(Number(quantity))||Number(quantity)<1)return;
+    const existing=lines.find(l=>l.id===pid&&l.size===size);
+    setLines(existing?lines.map(l=>l===existing?{...l,quantity:l.quantity+Number(quantity)}:l):[...lines,{id:pid,nombre:p.nombre,size,quantity:Number(quantity),precio:p.precio}]);
+  }
+  async function save(e){
+    e.preventDefault();if(busy||!lines.length)return;setBusy(true);setMessage('');
+    try{const id=await submitOrder({cart:lines,customer,payment,manual:true});setMessage('Venta registrada como pendiente: '+id+'. Confírmala en la lista de pedidos.');setLines([]);setCustomer(defaultBuyer);}catch(e){setMessage(e.message);}finally{setBusy(false);}
+  }
+  return <details style={shell}><summary style={{cursor:'pointer',fontWeight:700}}>+ Registrar venta presencial o por WhatsApp</summary>
+    <form onSubmit={save} style={{display:'grid',gap:12,marginTop:12}}>
+      <CustomerFields manual value={customer} onChange={setCustomer}/>
+      <label>Método de pago<select style={inp} value={payment} onChange={e=>setPayment(e.target.value)}><option value="efectivo">Efectivo</option><option value="contraentrega">Contra entrega</option><option value="transferencia">Transferencia Nu</option></select></label>
+      <label>Producto<select style={inp} value={pid} onChange={e=>{setPid(e.target.value);setSize('');}}><option value="">Selecciona</option>{products.filter(p=>p.stock&&p.precio>0).map(p=><option key={p.id} value={p.id}>{p.nombre} — {money(p.precio)}</option>)}</select></label>
+      <label>Talla<select style={inp} value={size} onChange={e=>setSize(e.target.value)}><option value="">Selecciona</option>{p&&availableSizes(p).map(t=><option key={t}>{t}</option>)}</select></label>
+      <label>Cantidad<input style={inp} min="1" step="1" type="number" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
+      <button type="button" className="btn-outline" onClick={add}>Añadir referencia</button>
+      {lines.map((l,i)=><div key={i}>{l.nombre} · {l.size} × {l.quantity} — {money(l.precio*l.quantity)} <button type="button" onClick={()=>setLines(lines.filter((_,n)=>n!==i))}>Quitar</button></div>)}
+      <strong>Productos: {money(amounts(lines,payment).total)}</strong>
+      <button type="submit" className="btn-primary" disabled={busy||!lines.length}>Registrar venta</button>
+      {message&&<p role="status">{message}</p>}
+    </form></details>;
+}
+function OrderCard({order,issuer,reload}){
+  const [shipping,setShipping]=useState(String(shippingFor(order.customer.ciudad)||order.domicilio||0)),[paid,setPaid]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const pending=order.status==='pendiente';
+  async function action(confirming){
+    if(busy)return;
+    if(confirming&&(!issuer.name||!issuer.document||!issuer.address)){setError('Completa los datos del emisor en Facturas antes de confirmar.');return;}
+    if(!confirm(confirming?'¿Confirmar venta y descontar el inventario?':'¿Cancelar esta solicitud?'))return;
+    setBusy(true);setError('');
+    try{if(confirming){await confirmOrder(order.id,Number(shipping),paid,issuer);reload();}else await cancelOrder(order.id);}catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  const lines=Array.isArray(order.lines)?order.lines:[];
+  return <div style={shell}>
+    <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+      <strong>{order.invoice?.number || order.id}</strong><strong>{order.status.toUpperCase()}</strong>
+    </div>
+    <p>{order.customer?.nombre} · {order.customer?.telefono} · {order.customer?.ciudad}</p>
+    <p>{order.customer?.barrio} {order.customer?.direccion} · {order.customer?.notas}</p>
+    {lines.map((l,i)=><p key={i}>{l.nombre} · {l.size} × {l.quantity} — {money(l.precio*l.quantity)}</p>)}
+    <p>Pago: {order.payment} {order.reference&&'· Ref. '+order.reference}</p>
+    <p>Subtotal {money(order.subtotal)} · Descuento {money(order.descuento)} · Domicilio {money(order.domicilio)}</p>
+    <strong>Total: {money(order.total)}</strong>
+    {pending&&<div style={{display:'grid',gap:10}}>
+      <label>Domicilio confirmado (COP)<input style={inp} type="number" min="0" step="1" disabled={!!shippingFor(order.customer.ciudad)} value={shipping} onChange={e=>setShipping(e.target.value)}/></label>
+      <label><input type="checkbox" checked={paid} onChange={e=>setPaid(e.target.checked)}/> {order.payment==='transferencia'?'Verifiqué el ingreso de la transferencia en Nu':'Pago recibido (si aplica)'}</label>
+      <button disabled={busy||(order.payment==='transferencia'&&!paid)||shipping===''} className="btn-primary" onClick={()=>action(true)}>Confirmar venta y emitir comprobante</button>
+      <button disabled={busy} className="btn-outline" onClick={()=>action(false)}>Cancelar pedido</button>
+    </div>}
+    {order.invoice&&<button className="btn-primary" onClick={()=>downloadInvoice(order.invoice).catch(e=>setError(e.message))}>Descargar PDF</button>}
+    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
+  </div>;
+}
+export default function OperationsPanel({tab,productos,reload}){
+  const [orders,setOrders]=useState([]),[error,setError]=useState(''),[search,setSearch]=useState('');
+  const [issuer,setIssuer]=useState(defaultIssuer),[transferKey,setTransferKey]=useState(''),[settingsMsg,setSettingsMsg]=useState('');
+  useEffect(()=>{
+    getDoc(doc(db,'control','emisor')).then(s=>{if(s.exists())setIssuer({...defaultIssuer,...s.data()});}).catch(e=>setError(e.message));
+    getDoc(doc(db,'config','ventas')).then(s=>setTransferKey(s.data()?.transferKey||'')).catch(e=>setError(e.message));
+    return onSnapshot(collection(db,'pedidos'),s=>setOrders(s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0))),e=>setError(e.message));
+  },[]);
+  const match=s=>String(s||'').toLowerCase().includes(search.toLowerCase());
+  const pending=orders.filter(o=>o.status==='pendiente'),invoices=orders.filter(o=>o.invoice);
+  async function saveSettings(e){e.preventDefault();setSettingsMsg('');try{await setDoc(doc(db,'control','emisor'),issuer);await setDoc(doc(db,'config','ventas'),{transferKey:transferKey.trim()},{merge:true});setSettingsMsg('Configuración guardada.');}catch(e){setSettingsMsg(e.message);}}
+  return <div style={{display:'grid',gap:14}}>
+    <h2 style={{fontWeight:800,fontSize:24}}>{tab==='inventario'?'Inventario por talla':tab==='pedidos'?'Gestión de pedidos':'Comprobantes y configuración'}</h2>
+    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
+    {tab==='inventario'&&<><p>Configura las cantidades reales de cada talla. Las tallas agotadas no se ofrecen en el catálogo; las ventas confirmadas descuentan el stock automáticamente.</p><p><strong>{productos.length}</strong> productos · <strong>{productos.filter(p=>!p.stock).length}</strong> sin configurar · <strong>{productos.reduce((a,p)=>a+Object.values(p.stock||{}).reduce((n,v)=>n+Number(v),0),0)}</strong> unidades registradas</p></>}
+    {tab==='pedidos'&&<><p>{pending.length} pendientes · {invoices.length} confirmados</p><ManualSale products={productos}/></>}
+    {tab==='facturas'&&<details style={shell}><summary style={{cursor:'pointer',fontWeight:700}}>Configurar emisor y llave de pago</summary>
+      <form onSubmit={saveSettings} style={{display:'grid',gap:10}}>
+        {Object.entries({name:'Nombre del emisor',document:'Identificación',address:'Dirección',phone:'Celular LUCASPORTS',email:'Correo LUCASPORTS'}).map(([k,label])=><label key={k}>{label}<input required style={inp} value={issuer[k]||''} maxLength={150} onChange={e=>setIssuer({...issuer,[k]:e.target.value})}/></label>)}
+        <label>Llave Nu (visible en el checkout; déjala vacía para desactivar transferencia)<input style={inp} maxLength={60} value={transferKey} onChange={e=>setTransferKey(e.target.value)}/></label>
+        <button className="btn-primary" type="submit">Guardar configuración</button>{settingsMsg&&<p role="status">{settingsMsg}</p>}
+      </form><p>Los PDFs son comprobantes comerciales; no constituyen facturas electrónicas DIAN.</p>
+    </details>}
+    <input style={inp} placeholder={tab==='inventario'?'Buscar producto...':'Buscar por cliente o referencia...'} value={search} onChange={e=>setSearch(e.target.value)}/>
+    {tab==='inventario'?productos.filter(p=>match(p.nombre)).map(p=><InventoryRow key={p.id+JSON.stringify(p.stock||null)} product={p} reload={reload}/>):(tab==='facturas'?invoices:orders).filter(o=>match(o.customer?.nombre)||match(o.id)||match(o.invoice?.number)).map(o=><OrderCard key={o.id} order={o} issuer={issuer} reload={reload}/>)}
+  </div>;
+}

@@ -5,21 +5,22 @@ import {
   setDoc, getDoc, updateDoc,
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '@/lib/firebase';
+import { db, storage, auth as firebaseAuth } from '@/lib/firebase';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import OperationsPanel from '@/components/OperationsPanel';
 import {
   Trash2, Plus, Package, X, Image as ImageIcon,
-  LayoutDashboard, Images, Megaphone, LogOut,
+  LayoutDashboard, Images, Megaphone, LogOut, Pencil, ClipboardList, Receipt,
 } from 'lucide-react';
 
-const TALLAS_ADULTO = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
-const TALLAS_INFANTIL = ['10', '12', '14', '16', '18'];
+const TALLAS_ADULTO = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL'];
+const TALLAS_INFANTIL = ['8', '10', '12', '14', '16', '18', '20', '22', '24', '26', '28'];
 const CATEGORIAS_INFANTILES = ['Infantil'];
 const CATEGORIAS_SUGERIDAS = [
   'Premier League', 'LaLiga', 'Serie A', 'Bundesliga', 'Ligue 1',
   'MLS', 'Selecciones', 'Retro', 'Entrenamiento', 'Liga Colombiana',
   'Infantil',
 ];
-const PASSWORD_ADMIN = 'lucasports2026';
 const MAX_IMAGENES = 5;
 
 const FORM_INICIAL = {
@@ -72,6 +73,23 @@ const inp = {
 export default function AdminPage() {
   const [auth, setAuth] = useState(false);
   const [pass, setPass] = useState('');
+  const [email, setEmail] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(true);
+  const [editing, setEditing] = useState(null);
+  const [existingImages, setExistingImages] = useState([]);
+  useEffect(() => onAuthStateChanged(firebaseAuth, async user => {
+    setAuth(false);
+    setAuthLoading(true);
+    try {
+      if (user && !user.isAnonymous) {
+        const allowed = await getDoc(doc(db, 'administradores', user.uid));
+        setAuth(allowed.exists());
+        if (!allowed.exists()) setAuthError('Esta cuenta no tiene permisos de administración.');
+      }
+    } catch { setAuthError('No fue posible verificar los permisos.'); }
+    finally { setAuthLoading(false); }
+  }), []);
   const [tab, setTab] = useState('productos'); // 'productos' | 'slides' | 'banner'
 
   // ── PRODUCTOS ─────────────────────────────
@@ -127,9 +145,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (auth) {
-      cargarProductos();
-      cargarSlides();
-      cargarBanner();
+      Promise.resolve().then(()=>{cargarProductos(); cargarSlides(); cargarBanner();});
     }
   }, [auth, cargarProductos, cargarSlides, cargarBanner]);
 
@@ -148,14 +164,10 @@ export default function AdminPage() {
 
   const handleImagenes = (e) => {
     const files = Array.from(e.target.files);
-    const disponibles = MAX_IMAGENES - imagenes.length;
+    const disponibles = MAX_IMAGENES - imagenes.length - existingImages.length;
     const nuevas = files.slice(0, disponibles);
     setImagenes(prev => [...prev, ...nuevas]);
-    nuevas.forEach(file => {
-      const reader = new FileReader();
-      reader.onloadend = () => setPreviews(prev => [...prev, reader.result]);
-      reader.readAsDataURL(file);
-    });
+    setPreviews(prev => [...prev, ...nuevas.map(file => URL.createObjectURL(file))]);
     e.target.value = '';
   };
 
@@ -173,14 +185,20 @@ export default function AdminPage() {
 
   // Tallas según la categoría seleccionada
   const esInfantil = CATEGORIAS_INFANTILES.includes(form.categoria);
-  const tallasVisibles = esInfantil ? TALLAS_INFANTIL : TALLAS_ADULTO;
+  const tallasVisibles = [...new Set([...(esInfantil ? TALLAS_INFANTIL : TALLAS_ADULTO), ...form.tallas])];
+  const resetProduct = () => { setEditing(null); setExistingImages([]); setForm(FORM_INICIAL); setImagenes([]); setPreviews([]); };
+  const editProduct = p => {
+    setEditing(p.id); setExistingImages((p.imageUrls?.length ? p.imageUrls : [p.imageUrl]).filter(Boolean));
+    setForm({nombre:p.nombre || '', precio:p.precio ?? '', descripcion:p.descripcion || '', categoria:p.categoria || 'Premier League', especial:p.especial || '', tallas:p.tallas?.length ? p.tallas : FORM_INICIAL.tallas});
+    setImagenes([]); setPreviews([]); setMsg({text:'',ok:true}); window.scrollTo({top:0,behavior:'smooth'});
+  };
 
   const handleGuardar = async () => {
-    if (!form.nombre) { setMsg({ text: '❌ El nombre es obligatorio', ok: false }); return; }
+    if (!form.nombre.trim() || !form.tallas.length || (form.precio !== '' && (!Number.isSafeInteger(Number(form.precio)) || Number(form.precio)<0))) { setMsg({ text: '❌ Revisa nombre, tallas y precio (entero no negativo)', ok: false }); return; }
     setLoading(true);
     setMsg({ text: '', ok: true });
     try {
-      const imageUrls = [];
+      const imageUrls = [...existingImages];
       for (let i = 0; i < imagenes.length; i++) {
         const file = imagenes[i];
         const storageRef = ref(storage, `productos/${Date.now()}_${i}_${file.name}`);
@@ -188,17 +206,16 @@ export default function AdminPage() {
         const url = await getDownloadURL(storageRef);
         imageUrls.push(url);
       }
-      await addDoc(collection(db, 'productos'), {
+      const fields = {
         ...form,
         precio: form.precio ? Number(form.precio) : 0,
         imageUrl: imageUrls[0] || '',
         imageUrls,
-        fecha: serverTimestamp(),
-      });
+      };
+      if (editing) await updateDoc(doc(db,'productos',editing),fields);
+      else await addDoc(collection(db,'productos'),{...fields, stock:Object.fromEntries(form.tallas.map(t => [t,0])), fecha:serverTimestamp()});
       setMsg({ text: `✅ Producto guardado (${imageUrls.length} imagen(es))`, ok: true });
-      setForm(FORM_INICIAL);
-      setImagenes([]);
-      setPreviews([]);
+      resetProduct();
       cargarProductos();
     } catch (e) {
       setMsg({ text: '❌ Error: ' + e.message, ok: false });
@@ -296,9 +313,10 @@ export default function AdminPage() {
     }
   };
 
-  const handleLogin = () => {
-    if (pass === PASSWORD_ADMIN) setAuth(true);
-    else alert('Contraseña incorrecta');
+  const handleLogin = async () => {
+    setAuthError(''); setAuthLoading(true);
+    try { await signInWithEmailAndPassword(firebaseAuth,email.trim(),pass); setPass(''); }
+    catch { setAuthError('Correo o contraseña incorrectos, o acceso no habilitado.'); setAuthLoading(false); }
   };
 
   // ═══════════════════════════════════════════════════════
@@ -332,12 +350,14 @@ export default function AdminPage() {
               Lucasports
             </p>
           </div>
+          <input type="email" placeholder="Correo del administrador" value={email} onChange={e=>setEmail(e.target.value)} style={{...inp,marginBottom:14}} />
           <input type="password" placeholder="Contraseña" value={pass}
             onChange={e => setPass(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') handleLogin(); }}
             style={{ ...inp, marginBottom: 14 }}
           />
-          <button onClick={handleLogin} className="btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
+          {authError && <p role="alert" style={{color:"#b91c1c",marginBottom:12}}>{authError}</p>}
+          <button disabled={authLoading} onClick={handleLogin} className="btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
             Entrar
           </button>
         </div>
@@ -350,6 +370,9 @@ export default function AdminPage() {
   // ═══════════════════════════════════════════════════════
   const tabs = [
     { id: 'productos', label: 'Productos', icon: Package, count: productos.length },
+    { id: 'inventario', label: 'Inventario', icon: ClipboardList, count: null },
+    { id: 'pedidos', label: 'Pedidos', icon: LayoutDashboard, count: null },
+    { id: 'facturas', label: 'Facturas', icon: Receipt, count: null },
     { id: 'slides', label: 'Slides del Hero', icon: Images, count: slides.length },
     { id: 'banner', label: 'Banner Publicitario', icon: Megaphone, count: null },
   ];
@@ -378,7 +401,7 @@ export default function AdminPage() {
               Panel de administración
             </h1>
           </div>
-          <button onClick={() => setAuth(false)} className="btn-outline" style={{ padding: '10px 16px' }}>
+          <button onClick={() => signOut(firebaseAuth)} className="btn-outline" style={{ padding: '10px 16px' }}>
             <LogOut size={14} /> Cerrar sesión
           </button>
         </div>
@@ -415,6 +438,7 @@ export default function AdminPage() {
           ))}
         </div>
 
+        {['inventario','pedidos','facturas'].includes(tab) && <OperationsPanel tab={tab} productos={productos} reload={cargarProductos} />}
         {/* ─── TAB PRODUCTOS ─── */}
         {tab === 'productos' && (
           <div style={{ display: 'grid', gap: 24 }}>
@@ -426,7 +450,7 @@ export default function AdminPage() {
                 fontFamily: 'var(--font-display)', fontWeight: 700,
                 color: 'var(--ink)', fontSize: '1.05rem', marginBottom: 20,
               }}>
-                + Agregar producto
+                {editing ? 'Editar producto' : '+ Agregar producto'}
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -526,9 +550,9 @@ export default function AdminPage() {
 
                 <div>
                   <label style={lbl}>
-                    Imágenes ({imagenes.length}/{MAX_IMAGENES})
+                    Imágenes ({imagenes.length + existingImages.length}/{MAX_IMAGENES})
                   </label>
-                  {imagenes.length < MAX_IMAGENES && (
+                  {existingImages.length + imagenes.length < MAX_IMAGENES && (
                     <label style={{
                       display: 'inline-flex', alignItems: 'center', gap: 8,
                       background: 'var(--surface-alt)', border: '1px dashed var(--line-strong)',
@@ -536,13 +560,13 @@ export default function AdminPage() {
                       fontSize: '0.85rem', borderRadius: 8, marginBottom: 12,
                     }}>
                       <ImageIcon size={16} />
-                      + Agregar fotos ({MAX_IMAGENES - imagenes.length} disponibles)
+                      + Agregar fotos ({MAX_IMAGENES - imagenes.length - existingImages.length} disponibles)
                       <input type="file" accept="image/*" multiple onChange={handleImagenes} style={{ display: 'none' }} />
                     </label>
                   )}
-                  {previews.length > 0 && (
+                  {existingImages.length + previews.length > 0 && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
-                      {previews.map((src, i) => (
+                      {[...existingImages,...previews].map((src, i) => (
                         <div key={i} style={{
                           position: 'relative', aspectRatio: '1',
                           border: i === 0 ? '2px solid var(--ink)' : '1px solid var(--line)',
@@ -560,7 +584,7 @@ export default function AdminPage() {
                           )}
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={src} alt={`Foto ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          <button onClick={() => eliminarImagen(i)}
+                          <button onClick={() => i < existingImages.length ? setExistingImages(old => old.filter((_,n)=>n!==i)) : eliminarImagen(i-existingImages.length)}
                             style={{
                               position: 'absolute', top: 4, right: 4,
                               background: 'var(--season)', border: 'none', borderRadius: '50%',
@@ -590,8 +614,9 @@ export default function AdminPage() {
                 <button onClick={handleGuardar} disabled={loading}
                   className="btn-primary" style={{ width: '100%', justifyContent: 'center', padding: 14 }}>
                   <Plus size={16} />
-                  {loading ? 'Subiendo...' : 'Guardar producto'}
+                  {loading ? 'Guardando...' : editing ? 'Guardar cambios' : 'Guardar producto'}
                 </button>
+                {editing && <button className="btn-outline" onClick={resetProduct}>Cancelar edición</button>}
               </div>
             </div>
 
@@ -640,6 +665,7 @@ export default function AdminPage() {
                           {p.categoria} · {p.precio > 0 ? `$${p.precio.toLocaleString('es-CO')}` : 'A consultar'} · {(p.imageUrls?.length || (p.imageUrl ? 1 : 0))} foto(s)
                         </p>
                       </div>
+                      <button onClick={() => editProduct(p)} className="btn-outline" title="Editar producto"><Pencil size={15}/> Editar</button>
                       <button onClick={() => handleEliminar(p.id)}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6 }} title="Eliminar">
                         <Trash2 size={15} color="var(--season)" />
@@ -969,3 +995,4 @@ export default function AdminPage() {
     </div>
   );
 }
+
