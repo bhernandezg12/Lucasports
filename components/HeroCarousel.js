@@ -1,16 +1,11 @@
 'use client';
-import { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 
-/**
- * HeroCarousel — media pantalla, hasta N slides
- *
- * Prioridad de contenido:
- *  1. slidesAdmin (colección Firestore `banners_hero` gestionada desde /admin)
- *  2. productos destacados (mapeados como slide)
- *  3. SLIDES_FALLBACK (estáticos)
- */
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ArrowUpRight, ChevronLeft, ChevronRight, MessageCircle, Pause, Play, Shirt } from 'lucide-react';
+import styles from './HeroCarousel.module.css';
+
+const ROTATION_DELAY = 8500;
 
 const SLIDES_FALLBACK = [
   { id: 'fb-1', tag: 'Nuevo · Temporada 26/27', titulo: 'Las Grandes Ligas Están de Vuelta',
@@ -31,20 +26,17 @@ const SLIDES_FALLBACK = [
 ];
 
 export default function HeroCarousel({ productos = [], slidesAdmin = [] }) {
-  // 1) Si el admin cargó slides personalizados, usarlos
-  // 2) Si no, generar desde productos destacados
-  // 3) Si tampoco, fallback estático
   let slides;
   if (slidesAdmin.length > 0) {
     slides = slidesAdmin.slice(0, 8).map(sl => ({
       id: sl.id,
-      tag: sl.tag || 'Lucasports',
+      tag: sl.tag,
       titulo: sl.titulo || 'Lucasports',
       subtitulo: sl.subtitulo || '',
       cta: sl.cta || 'Ver más',
       href: sl.href || '/productos',
       imageUrl: sl.imageUrl || '',
-      liga: (sl.liga || 'LUCASPORTS').toUpperCase(),
+      liga: sl.liga?.trim(),
       precio: sl.precio,
     }));
   } else if (productos.length > 0) {
@@ -63,219 +55,115 @@ export default function HeroCarousel({ productos = [], slidesAdmin = [] }) {
     slides = SLIDES_FALLBACK;
   }
 
-  const [actual, setActual] = useState(0);
-  const [fade, setFade] = useState(false);
-
-  const cambiar = (i) => {
-    setFade(true);
-    setTimeout(() => {
-      setActual(((i % slides.length) + slides.length) % slides.length);
-      setFade(false);
-    }, 220);
-  };
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [interacting, setInteracting] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const total = slides.length;
+  const actual = index % total;
+  const slide = slides[actual];
 
   useEffect(() => {
-    const t = setInterval(() => cambiar(actual + 1), 6500);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actual]);
+    if (total < 2 || paused || interacting || focusWithin) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let timer;
+    function schedule() {
+      clearTimeout(timer);
+      if (!motion.matches && !document.hidden) {
+        timer = setTimeout(() => setIndex(current => current + 1), ROTATION_DELAY);
+      }
+    }
+    schedule();
+    motion.addEventListener('change', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      clearTimeout(timer);
+      motion.removeEventListener('change', schedule);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [index, total, paused, interacting, focusWithin]);
 
-  const s = slides[actual];
+  function goTo(position) {
+    setIndex((position + total) % total);
+    setPaused(true);
+  }
+
+  const cornerLabel = slide.liga?.replace(/^\$+(?=\d)/, () => '$');
+  const imageLabel = cornerLabel &&
+    cornerLabel.toLowerCase() !== slide.tag?.trim().toLowerCase() &&
+    !slide.subtitulo?.toLowerCase().includes(cornerLabel.toLowerCase()) ? cornerLabel : null;
+  const price = Number(slide.precio);
 
   return (
-    <section style={{
-      background: 'var(--bg)',
-      paddingTop: 100,
-      paddingBottom: 24,
-      position: 'relative',
-      overflow: 'hidden',
-    }}>
-      <div className="container-wide">
-
-        {/* Grid del hero: media pantalla */}
-        <div
-          className="grid grid-cols-1 lg:grid-cols-2 hero-grid"
-          style={{
-            gap: 40,
-            alignItems: 'center',
-            minHeight: 'min(50vh, 460px)',
-            opacity: fade ? 0 : 1,
-            transition: 'opacity 0.22s ease',
-          }}
-        >
-          {/* Columna texto */}
-          <div style={{ maxWidth: 560 }}>
-            <div className="chip chip-light" style={{ marginBottom: 16 }}>
-              <span style={{
-                width: 6, height: 6, borderRadius: '50%',
-                background: 'var(--season)',
-                animation: 'pulse 1.6s ease-in-out infinite',
-              }} />
-              {s.tag}
-            </div>
-
-            <h1 style={{
-              fontFamily: 'var(--font-display)',
-              fontWeight: 800,
-              fontSize: 'clamp(2rem, 4.8vw, 3.6rem)',
-              lineHeight: 1.02,
-              color: 'var(--ink)',
-              letterSpacing: '-0.03em',
-              marginBottom: 18,
-            }}
-            className="text-balance"
-            >
-              {s.titulo}
-            </h1>
-
-            {s.subtitulo && (
-              <p style={{
-                fontSize: '1rem',
-                lineHeight: 1.55,
-                color: 'var(--muted)',
-                marginBottom: 22,
-                maxWidth: 480,
-              }}>
-                {s.subtitulo}
-              </p>
-            )}
-
-            {s.precio > 0 && (
-              <p style={{
-                fontFamily: 'var(--font-display)',
-                fontWeight: 700,
-                fontSize: '1.35rem',
-                color: 'var(--ink)',
-                marginBottom: 20,
-              }}>
-                ${Number(s.precio).toLocaleString('es-CO')}
-                <span style={{ fontSize: '0.8rem', color: 'var(--muted)', marginLeft: 8, fontWeight: 400 }}>
-                  COP
-                </span>
-              </p>
-            )}
-
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <Link href={s.href} style={{ textDecoration: 'none' }}>
-                <button className="btn-primary">
-                  {s.cta} →
-                </button>
-              </Link>
-              <a
-                href="https://wa.me/573174721539?text=Hola%20Lucasports!%20Quiero%20info"
-                target="_blank"
-                rel="noreferrer"
-                style={{ textDecoration: 'none' }}
-              >
-                <button className="btn-outline">
-                  💬 WhatsApp
-                </button>
-              </a>
-            </div>
+    <section className={styles.hero} aria-label="Destacados de LUCASPORTS">
+      <div
+        className={styles.frame}
+        onPointerEnter={event => { if (event.pointerType === 'mouse') setInteracting(true); }}
+        onPointerLeave={() => setInteracting(false)}
+        onFocus={() => setFocusWithin(true)}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
+        }}
+      >
+        <div id="lucasports-featured" className={styles.slide} aria-live={paused ? 'polite' : 'off'}>
+          <div key={slide.id} className={styles.media}>
+            {slide.imageUrl ? (
+              <>
+                {/* Both layers reuse the same photo. The foreground keeps the full product visible. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className={styles.ambient} src={slide.imageUrl} alt="" aria-hidden="true" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className={styles.photo} src={slide.imageUrl} alt={slide.titulo}
+                  fetchPriority={actual === 0 ? 'high' : 'auto'} />
+              </>
+            ) : <Shirt className={styles.placeholder} aria-hidden="true" size={112} strokeWidth={1} />}
+            {imageLabel && <span className={styles.imageLabel}>{imageLabel}</span>}
           </div>
 
-          {/* Columna imagen — más compacta (media pantalla) */}
-          <div style={{
-            position: 'relative',
-            aspectRatio: '16/11',
-            maxHeight: 420,
-            width: '100%',
-            borderRadius: 18,
-            overflow: 'hidden',
-            background: 'var(--surface)',
-            border: '1px solid var(--line)',
-          }}
-            className="placeholder-jersey"
-          >
-            {s.imageUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={s.imageUrl}
-                alt={s.titulo}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            ) : (
-              <div style={{ textAlign: 'center', padding: 24 }}>
-                <div style={{ fontSize: '5rem', opacity: 0.22 }}>👕</div>
-                <p style={{ marginTop: 8, fontSize: '0.8rem', color: 'var(--muted-2)', fontWeight: 500 }}>
-                  Imagen próximamente
+          <div className={styles.content}>
+            <div className={styles.copy}>
+              {slide.tag && <p className={styles.tag}>{slide.tag}</p>}
+              <h1 className={styles.title}>{slide.titulo}</h1>
+              {slide.subtitulo && <p className={styles.description}>{slide.subtitulo}</p>}
+              {price > 0 && (
+                <p className={styles.price}>
+                  {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(price)}
                 </p>
+              )}
+              <div className={styles.actions}>
+                <Link href={slide.href} className={styles.primary}>
+                  {slide.cta} <ArrowUpRight size={17} aria-hidden="true" />
+                </Link>
+                <a href="https://wa.me/573174721539?text=Hola%20Lucasports!%20Quiero%20info"
+                  target="_blank" rel="noreferrer" className={styles.secondary}>
+                  <MessageCircle size={17} aria-hidden="true" /> WhatsApp
+                </a>
               </div>
-            )}
-
-            <div style={{
-              position: 'absolute', top: 16, left: 16,
-              background: 'rgba(11,11,11,0.85)', color: '#fff',
-              padding: '6px 12px', borderRadius: 999,
-              fontSize: '0.68rem', fontWeight: 600, letterSpacing: '0.05em',
-              backdropFilter: 'blur(8px)',
-            }}>
-              {s.liga}
-            </div>
-
-            <div style={{
-              position: 'absolute', bottom: 16, right: 16,
-              background: 'rgba(255,255,255,0.9)', color: 'var(--ink)',
-              padding: '5px 12px', borderRadius: 999,
-              fontSize: '0.72rem', fontWeight: 600,
-              backdropFilter: 'blur(8px)',
-            }}>
-              {String(actual + 1).padStart(2, '0')} / {String(slides.length).padStart(2, '0')}
             </div>
           </div>
         </div>
 
-        {/* Controles */}
-        {slides.length > 1 && (
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            marginTop: 18, paddingTop: 16,
-            borderTop: '1px solid var(--line)',
-          }}>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {slides.map((_, i) => (
-                <button
-                  key={i}
-                  onClick={() => cambiar(i)}
-                  aria-label={`Slide ${i + 1}`}
-                  style={{
-                    width: i === actual ? 24 : 8, height: 8,
-                    borderRadius: 999,
-                    background: i === actual ? 'var(--ink)' : 'var(--line-strong)',
-                    border: 'none', cursor: 'pointer',
-                    transition: 'all 0.3s ease', padding: 0,
-                  }}
-                />
+        {total > 1 && (
+          <div className={styles.controls} aria-label="Controles del carrusel" role="group">
+            <div className={styles.indicators}>
+              {slides.map((item, position) => (
+                <button key={item.id} type="button" className={styles.indicator}
+                  aria-current={position === actual ? 'true' : undefined}
+                  aria-label={`Ver oferta ${position + 1}: ${item.titulo}`} aria-controls="lucasports-featured"
+                  onClick={() => goTo(position)} />
               ))}
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                onClick={() => cambiar(actual - 1)}
-                aria-label="Anterior"
-                style={{
-                  width: 36, height: 36, borderRadius: '50%',
-                  background: 'var(--surface)', border: '1px solid var(--line)',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: 'var(--ink)', transition: 'all 0.2s',
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'var(--ink)'; e.currentTarget.style.color = '#fff'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'var(--surface)'; e.currentTarget.style.color = 'var(--ink)'; }}
-              >
-                <ChevronLeft size={16} />
+            <div className={styles.navigation}>
+              <button type="button" className={styles.rotation}
+                aria-label={paused ? 'Reanudar rotación' : 'Pausar rotación'}
+                onClick={() => setPaused(value => !value)}>
+                {paused ? <Play size={17} aria-hidden="true" /> : <Pause size={17} aria-hidden="true" />}
               </button>
-              <button
-                onClick={() => cambiar(actual + 1)}
-                aria-label="Siguiente"
-                style={{
-                  width: 36, height: 36, borderRadius: '50%',
-                  background: 'var(--surface)', border: '1px solid var(--line)',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: 'var(--ink)', transition: 'all 0.2s',
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'var(--ink)'; e.currentTarget.style.color = '#fff'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'var(--surface)'; e.currentTarget.style.color = 'var(--ink)'; }}
-              >
-                <ChevronRight size={16} />
+              <button type="button" aria-label="Anterior" aria-controls="lucasports-featured" onClick={() => goTo(actual - 1)}>
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Siguiente" aria-controls="lucasports-featured" onClick={() => goTo(actual + 1)}>
+                <ChevronRight size={20} aria-hidden="true" />
               </button>
             </div>
           </div>
