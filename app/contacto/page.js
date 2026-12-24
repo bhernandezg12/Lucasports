@@ -55,7 +55,7 @@ export default function ContactoPage() {
               label: 'Instagram',
               value: '@lucasports',
               sub: 'Síguenos para ver las novedades',
-              link: 'https://www.instagram.com/lucasports',
+              link: 'https://www.instagram.com/lucasportsoficial/',
               btnText: 'Ver perfil',
               btnClass: 'btn-outline',
             },
