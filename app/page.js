@@ -107,67 +107,24 @@ export default async function HomePage() {
 
       {/* CATEGORÍAS / LIGAS — solo las que tienen inventario */}
       {ligasConInventario.length > 0 && (
-        <section style={{ padding: '40px 0 20px', background: 'var(--bg)' }}>
+        <section className="home-categories" aria-labelledby="home-categories-title">
           <div className="container-wide">
-            <div style={{
-              display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between',
-              marginBottom: 18, flexWrap: 'wrap', gap: 12,
-            }}>
+            <div className="home-categories-heading">
               <div>
-                <p style={{
-                  color: 'var(--muted)', fontSize: '0.72rem', fontWeight: 600,
-                  letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 4,
-                }}>
-                  Explora por liga
-                </p>
-                <h2 style={{
-                  fontFamily: 'var(--font-display)', fontWeight: 700,
-                  fontSize: 'clamp(1.15rem, 2vw, 1.5rem)', color: 'var(--ink)',
-                  letterSpacing: '-0.01em',
-                }}>
-                  Encuentra la de tu equipo
-                </h2>
+                <p className="home-categories-eyebrow">Explora por liga</p>
+                <h2 id="home-categories-title">Encuentra la de tu equipo</h2>
               </div>
-              <Link href="/productos" style={{
-                fontFamily: 'var(--font-display)', fontWeight: 600,
-                fontSize: '0.82rem', color: 'var(--ink)',
-                textDecoration: 'none', borderBottom: '1.5px solid var(--ink)', paddingBottom: 2,
-              }}>
-                Ver todas →
-              </Link>
+              <Link href="/productos" className="home-categories-all">Ver todas →</Link>
             </div>
-
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-              gap: 10,
-            }}>
-              {ligasConInventario.map(c => (
-                <Link key={c.label} href={c.href} style={{ textDecoration: 'none' }} className="category-card">
-                  <div style={{
-                    background: 'var(--surface)', border: '1px solid var(--line)',
-                    borderRadius: 12, padding: '14px 14px',
-                    display: 'flex', alignItems: 'center', gap: 10,
-                    cursor: 'pointer',
-                  }}>
-                    <div style={{
-                      width: 36, height: 36, borderRadius: 8,
-                      background: 'var(--surface-alt)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '1.1rem', flexShrink: 0,
-                    }}>
-                      {c.emoji}
-                    </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <p style={{
-                        fontWeight: 600, fontSize: '0.85rem', color: 'var(--ink)',
-                        lineHeight: 1.2,
-                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                      }}>
-                        {c.label}
-                      </p>
-                      <p style={{ fontSize: '0.68rem', color: 'var(--muted)', marginTop: 2 }}>
-                        {c.count} {c.count === 1 ? 'artículo' : 'artículos'}
+            <div className="home-categories-list">
+              {ligasConInventario.map(category => (
+                <Link key={category.label} href={category.href} className="category-card">
+                  <div className="home-category-tile">
+                    <span className="home-category-icon" aria-hidden="true">{category.emoji}</span>
+                    <div className="home-category-info">
+                      <p className="home-category-label">{category.label}</p>
+                      <p className="home-category-count">
+                        {category.count} {category.count === 1 ? 'artículo' : 'artículos'}
                       </p>
                     </div>
                   </div>

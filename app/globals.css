@@ -192,3 +192,142 @@ html, body {
   .navbar-logo img { width: 42px !important; height: 42px !important; }
   .navbar-title { font-size: 1.05rem !important; }
 }
+
+/* Categorías de la portada */
+.home-categories {
+  padding: 40px 0 20px;
+  background: var(--bg);
+}
+
+.home-categories-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.home-categories-eyebrow {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.home-categories h2 {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+.home-categories-all {
+  padding-bottom: 2px;
+  border-bottom: 1.5px solid var(--ink);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: .82rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.home-categories-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.home-categories-list .category-card { text-decoration: none; }
+
+.home-category-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.home-category-icon {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  font-size: 1.1rem;
+}
+
+.home-category-info { flex: 1; min-width: 0; }
+
+.home-category-label {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-category-count {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .68rem;
+}
+
+@media (max-width: 640px) {
+  .home-categories { padding: 20px 0 0; }
+  .home-categories .container-wide { padding-inline: 16px; }
+
+  .home-categories-heading {
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 6px;
+  }
+
+  .home-categories h2 { font-size: 1rem; }
+  .home-categories-all { font-size: .76rem; }
+  .home-categories-eyebrow, .home-category-count { display: none; }
+
+  .home-categories-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 5px;
+  }
+
+  .home-categories-list .category-card {
+    display: inline-flex;
+    min-height: 44px;
+    max-width: 100%;
+    align-items: center;
+  }
+
+  .home-category-tile {
+    min-width: 0;
+    min-height: 35px;
+    gap: 5px;
+    padding: 5px 7px;
+    border-radius: 999px;
+  }
+
+  .home-category-icon {
+    width: auto;
+    height: auto;
+    background: transparent;
+    font-size: .86rem;
+  }
+
+  .home-category-label {
+    font-size: .75rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
