@@ -70,7 +70,9 @@ export default function HeroCarousel({ productos = [], slidesAdmin = [] }) {
     function schedule() {
       clearTimeout(timer);
       if (!motion.matches && !document.hidden) {
-        timer = setTimeout(() => setIndex(current => current + 1), ROTATION_DELAY);
+        timer = setTimeout(() => {
+          if (!motion.matches && !document.hidden) setIndex(current => current + 1);
+        }, ROTATION_DELAY);
       }
     }
     schedule();
