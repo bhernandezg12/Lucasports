@@ -11,35 +11,94 @@ const shell={padding:20,border:'1px solid var(--line)',borderRadius:12,backgroun
 const inp={padding:10,border:'1px solid var(--line)',borderRadius:8,background:'var(--surface)',color:'var(--ink)',width:'100%'};
 const defaultIssuer={name:'',document:'',address:'',phone:'3174721539',email:''};
 const defaultBuyer={nombre:'',telefono:'',ciudad:'Venta directa',barrio:'',direccion:'',notas:''};
-function InventoryRow({product,reload}) {
-  const sizes=[...new Set([...(product.tallas?.length?product.tallas:availableSizes(product)),...Object.keys(product.stock||{})])];
-  const [stock,setStock]=useState(()=>Object.fromEntries(sizes.map(s=>[s,product.stock?.[s]??''])));
-  const [baseline,setBaseline]=useState(()=>JSON.stringify(product.stock||null));
-  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
-  async function save(){
-    if(sizes.some(t=>stock[t]===''||!Number.isSafeInteger(Number(stock[t]))||Number(stock[t])<0)){setMessage('Ingresa cantidades enteras no negativas en todas las tallas.');return;}
-    setBusy(true);setMessage('');
-    try{
-      const newStock=Object.fromEntries(sizes.map(t=>[t,Number(stock[t])]));
-      await runTransaction(db,async tx=>{
-        const r=doc(db,'productos',product.id),snap=await tx.get(r);
-        if(!snap.exists())throw Error('El producto ya no existe.');
-        if(JSON.stringify(snap.data().stock||null)!==baseline)throw Error('El stock cambió por otra operación. Recarga antes de guardar.');
-        tx.update(r,{stock:newStock});
-      });
-      setBaseline(JSON.stringify(newStock));setMessage('Existencias actualizadas.');reload();
-    }catch(e){setMessage(e.message);}finally{setBusy(false);}
+function inventoryVersion(product) {
+  const stock = product.stock ? Object.entries(product.stock).sort(([a], [b]) => a.localeCompare(b)) : null;
+  return JSON.stringify([product.tallas ?? null, stock]);
+}
+
+function InventoryRow({ product, reload }) {
+  const sizes = [...new Set([
+    ...(product.tallas?.length ? product.tallas : availableSizes(product)),
+    ...Object.keys(product.stock || {}),
+  ])];
+  const [draft, setDraft] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const currentStock = Object.fromEntries(sizes.map(size => [size, product.stock?.[size] ?? 0]));
+  const stock = draft?.stock ?? currentStock;
+
+  function edit(size, value) {
+    setMessage(null);
+    setDraft(previous => ({
+      version: previous?.version ?? inventoryVersion(product),
+      stock: { ...(previous?.stock ?? currentStock), [size]: value },
+    }));
   }
+
+  async function save() {
+    if (busy) return;
+    const newStock = Object.fromEntries(sizes.map(size => [size, Number(stock[size] ?? 0)]));
+    if (Object.values(newStock).some(quantity => !Number.isSafeInteger(quantity) || quantity < 0)) {
+      setMessage({ error: true, text: 'Ingresa cantidades enteras iguales o mayores a cero.' });
+      return;
+    }
+
+    const version = draft?.version ?? inventoryVersion(product);
+    setBusy(true);
+    setMessage(null);
+    try {
+      await runTransaction(db, async transaction => {
+        const productRef = doc(db, 'productos', product.id);
+        const snapshot = await transaction.get(productRef);
+        if (!snapshot.exists()) throw Error('El producto ya no existe.');
+        if (inventoryVersion(snapshot.data()) !== version) {
+          throw Error('El inventario cambió desde que empezaste a editar. Pulsa Restablecer edición para cargar las existencias más recientes.');
+        }
+        transaction.update(productRef, { stock: newStock });
+      });
+      await reload();
+      setDraft(null);
+      setMessage({ error: false, text: 'Existencias guardadas.' });
+    } catch (error) {
+      const text = error.code === 'permission-denied'
+        ? 'Firebase rechazó el guardado. Verifica que tu sesión de administrador siga activa.'
+        : error.message;
+      setMessage({ error: true, text: 'No se guardaron las existencias. ' + text });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await reload();
+      setDraft(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <div style={shell}>
     <div style={{display:'flex',gap:12,alignItems:'center'}}>
       {product.imageUrl&&<img src={product.imageUrl} alt="" style={{width:48,height:60,objectFit:'cover',borderRadius:6}}/>}
       <div><strong>{product.nombre}</strong><p>{product.stock?'Unidades actuales: '+Object.values(product.stock).reduce((a,b)=>a+Number(b),0):'Pendiente de cargar existencias'}</p></div>
     </div>
     <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-      {sizes.map(t=><label key={t} style={{width:75,fontSize:13}}>Talla {t}<input type="number" min="0" step="1" aria-label={'Existencias '+t} style={inp} value={stock[t]??''} onChange={e=>setStock({...stock,[t]:e.target.value})}/></label>)}
+      {sizes.map(size => <label key={size} style={{width:75,fontSize:13}}>Talla {size}
+        <input type="number" min="0" step="1" aria-label={'Existencias ' + size} style={inp}
+          value={stock[size] === '-' ? '' : stock[size] ?? 0} disabled={busy} onChange={event => {
+            const { value, validity } = event.target;
+            edit(size, validity.badInput ? '-' : value);
+          }}/>
+      </label>)}
     </div>
-    <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button className="btn-primary" disabled={busy} onClick={save}>Guardar existencias</button><button className="btn-outline" onClick={()=>{setStock(Object.fromEntries(sizes.map(s=>[s,product.stock?.[s]??''])));setBaseline(JSON.stringify(product.stock||null));setMessage('Datos recargados.');}}>Restablecer edición</button></div>
-    {message&&<p role="status">{message}</p>}
+    <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+      <button type="button" className="btn-primary" disabled={busy} onClick={save}>Guardar existencias</button>
+      <button type="button" className="btn-outline" disabled={busy} onClick={reset}>Restablecer edición</button>
+    </div>
+    {message && <p role={message.error ? 'alert' : 'status'} style={{color:message.error ? '#b91c1c' : undefined}}>{message.text}</p>}
   </div>;
 }
 function ManualSale({products}) {
@@ -114,7 +173,7 @@ export default function OperationsPanel({tab,productos,reload}){
   return <div style={{display:'grid',gap:14}}>
     <h2 style={{fontWeight:800,fontSize:24}}>{tab==='inventario'?'Inventario por talla':tab==='pedidos'?'Gestión de pedidos':'Comprobantes y configuración'}</h2>
     {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
-    {tab==='inventario'&&<><p>Configura las cantidades reales de cada talla. Las tallas agotadas no se ofrecen en el catálogo; las ventas confirmadas descuentan el stock automáticamente.</p><p><strong>{productos.length}</strong> productos · <strong>{productos.filter(p=>!p.stock).length}</strong> sin configurar · <strong>{productos.reduce((a,p)=>a+Object.values(p.stock||{}).reduce((n,v)=>n+Number(v),0),0)}</strong> unidades registradas</p></>}
+    {tab==='inventario'&&<><p>Configura las cantidades reales de cada talla. Una cantidad vacía se guarda como 0. Las ventas confirmadas descuentan las existencias automáticamente.</p><p><strong>{productos.length}</strong> productos · <strong>{productos.filter(p=>!p.stock).length}</strong> sin configurar · <strong>{productos.reduce((a,p)=>a+Object.values(p.stock||{}).reduce((n,v)=>n+Number(v),0),0)}</strong> unidades registradas</p></>}
     {tab==='pedidos'&&<><p>{pending.length} pendientes · {invoices.length} confirmados</p><ManualSale products={productos}/></>}
     {tab==='facturas'&&<details style={shell}><summary style={{cursor:'pointer',fontWeight:700}}>Configurar emisor y llave de pago</summary>
       <form onSubmit={saveSettings} style={{display:'grid',gap:10}}>
@@ -124,6 +183,6 @@ export default function OperationsPanel({tab,productos,reload}){
       </form><p>Los PDFs son comprobantes comerciales; no constituyen facturas electrónicas DIAN.</p>
     </details>}
     <input style={inp} placeholder={tab==='inventario'?'Buscar producto...':'Buscar por cliente o referencia...'} value={search} onChange={e=>setSearch(e.target.value)}/>
-    {tab==='inventario'?productos.filter(p=>match(p.nombre)).map(p=><InventoryRow key={p.id+JSON.stringify(p.stock||null)} product={p} reload={reload}/>):(tab==='facturas'?invoices:orders).filter(o=>match(o.customer?.nombre)||match(o.id)||match(o.invoice?.number)).map(o=><OrderCard key={o.id} order={o} issuer={issuer} reload={reload}/>)}
+    {tab==='inventario'?productos.filter(p=>match(p.nombre)).map(p=><InventoryRow key={p.id} product={p} reload={reload}/>):(tab==='facturas'?invoices:orders).filter(o=>match(o.customer?.nombre)||match(o.id)||match(o.invoice?.number)).map(o=><OrderCard key={o.id} order={o} issuer={issuer} reload={reload}/>)}
   </div>;
 }
