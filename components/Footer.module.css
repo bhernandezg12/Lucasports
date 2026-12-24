@@ -1,10 +1,10 @@
 .footer {
-  --footer-accent: #79ebfc;
-  --footer-text: #c5d2e0;
-  --footer-line: #2b3b50;
+  --footer-accent: #ddfa58;
+  --footer-text: #c4ccc0;
+  --footer-line: #41493e;
   margin-top: 64px;
   border-top: 1px solid var(--footer-line);
-  background: radial-gradient(ellipse at 0% 0%, #13253c, transparent 52%), #080f20;
+  background: radial-gradient(ellipse at 0% 0%, #222d19, transparent 55%), #121612;
   color: var(--footer-text);
 }
 
@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   gap: 14px;
-  color: #f5faff;
+  color: #f7f9f2;
   text-decoration: none;
 }
 
@@ -32,7 +32,7 @@
 }
 
 .brandName {
-  color: #f5faff;
+  color: #f7f9f2;
   font-family: var(--font-display);
   font-size: clamp(1.15rem, 2.1vw, 1.65rem);
   font-weight: 850;
@@ -49,7 +49,7 @@
 
 .heading {
   margin: 6px 0 12px;
-  color: #f5faff;
+  color: #f7f9f2;
   font-size: .82rem;
   font-weight: 750;
 }
@@ -94,7 +94,7 @@
 }
 
 .social { margin-top: 10px; }
-.social:hover, .credit:hover { background: #14263b; }
+.social:hover, .credit:hover { background: #273220; }
 
 .links a:hover, .whatsapp:hover {
   color: var(--footer-accent);

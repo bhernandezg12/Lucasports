@@ -50,7 +50,7 @@ export default function Footer() {
               <li><Package size={16} aria-hidden="true" /> Envíos nacionales</li>
               <li><Banknote size={16} aria-hidden="true" /> Pago contra entrega</li>
             </ul>
-            <a href="https://www.instagram.com/lucasports" target="_blank" rel="noreferrer"
+            <a href="https://www.instagram.com/lucasportsoficial/" target="_blank" rel="noreferrer"
               className={styles.social}>
               <Camera size={16} aria-hidden="true" /> Instagram
             </a>
