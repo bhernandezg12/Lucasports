@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { ArrowUpRight, ChevronLeft, ChevronRight, MessageCircle, Pause, Play, Shirt } from 'lucide-react';
 import styles from './HeroCarousel.module.css';
 
-const ROTATION_DELAY = 8500;
+const ROTATION_DELAY = 6500;
 
 const SLIDES_FALLBACK = [
   { id: 'fb-1', tag: 'Nuevo · Temporada 26/27', titulo: 'Las Grandes Ligas Están de Vuelta',
@@ -85,7 +85,6 @@ export default function HeroCarousel({ productos = [], slidesAdmin = [] }) {
 
   function goTo(position) {
     setIndex((position + total) % total);
-    setPaused(true);
   }
 
   const cornerLabel = slide.liga?.replace(/^\$+(?=\d)/, () => '$');
@@ -96,16 +95,18 @@ export default function HeroCarousel({ productos = [], slidesAdmin = [] }) {
 
   return (
     <section className={styles.hero} aria-label="Destacados de LUCASPORTS">
-      <div
-        className={styles.frame}
-        onPointerEnter={event => { if (event.pointerType === 'mouse') setInteracting(true); }}
-        onPointerLeave={() => setInteracting(false)}
-        onFocus={() => setFocusWithin(true)}
-        onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
-        }}
-      >
-        <div id="lucasports-featured" className={styles.slide} aria-live={paused ? 'polite' : 'off'}>
+      <div className={styles.frame}>
+        <div
+          id="lucasports-featured"
+          className={styles.slide}
+          aria-live={paused ? 'polite' : 'off'}
+          onPointerEnter={event => { if (event.pointerType === 'mouse') setInteracting(true); }}
+          onPointerLeave={() => setInteracting(false)}
+          onFocus={() => setFocusWithin(true)}
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
+          }}
+        >
           <div key={slide.id} className={styles.media}>
             {slide.imageUrl ? (
               <>
