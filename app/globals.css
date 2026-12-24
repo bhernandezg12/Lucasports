@@ -300,7 +300,7 @@ html, body {
   .home-categories-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 7px;
+    gap: 2px 5px;
   }
 
   .home-categories-list .category-card {
@@ -313,8 +313,8 @@ html, body {
   .home-category-tile {
     min-width: 0;
     min-height: 35px;
-    gap: 6px;
-    padding: 5px 9px;
+    gap: 5px;
+    padding: 5px 7px;
     border-radius: 999px;
   }
 
