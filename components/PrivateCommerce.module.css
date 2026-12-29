@@ -20,3 +20,9 @@
 .summary dt { color: var(--muted); }
 .summary dd { font-variant-numeric: tabular-nums; }
 .history { display: grid; gap: 12px; }
+
+.sizes { display: flex; align-items: start; flex-wrap: wrap; gap: 10px; }
+.size { display: grid; gap: 7px; width: 132px; max-width: 100%; }
+.cost summary { cursor: pointer; font-size: .76rem; color: var(--muted); }
+.cost[open] { display: grid; padding: 5px; border: 1px solid var(--line); border-radius: 8px; }
+.editor { scroll-margin-top: 100px; }

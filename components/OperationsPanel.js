@@ -1,10 +1,11 @@
 'use client';
 import { useEffect,useState } from 'react';
-import { collection, doc, getDoc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, runTransaction, setDoc, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { amounts, money, cities, shippingFor, availableSizes } from '@/lib/sales.mjs';
-import { submitOrder, confirmOrder, cancelOrder } from '@/lib/orders';
+import { submitOrder, confirmOrder, cancelOrder, markOrderPaid } from '@/lib/orders';
 import { downloadInvoice } from '@/lib/invoice';
+import { colombianCostId, costUnits } from '@/lib/finance.mjs';
 import { CustomerFields } from './Checkout';
 
 const shell={padding:20,border:'1px solid var(--line)',borderRadius:12,background:'var(--surface)',display:'grid',gap:12};
@@ -16,7 +17,7 @@ function inventoryVersion(product) {
   return JSON.stringify([product.tallas ?? null, stock]);
 }
 
-function InventoryRow({ product, reload }) {
+function InventoryRow({ product, reload, unitCost, costsReady }) {
   const sizes = [...new Set([
     ...(product.tallas?.length ? product.tallas : availableSizes(product)),
     ...Object.keys(product.stock || {}),
@@ -26,17 +27,19 @@ function InventoryRow({ product, reload }) {
   const [busy, setBusy] = useState(false);
   const currentStock = Object.fromEntries(sizes.map(size => [size, product.stock?.[size] ?? 0]));
   const stock = draft?.stock ?? currentStock;
+  const cost = draft?.cost ?? String(unitCost ?? '');
 
   function edit(size, value) {
     setMessage(null);
     setDraft(previous => ({
+      ...previous,
       version: previous?.version ?? inventoryVersion(product),
       stock: { ...(previous?.stock ?? currentStock), [size]: value },
     }));
   }
 
   async function save() {
-    if (busy) return;
+    if (busy || !costsReady) return;
     const newStock = Object.fromEntries(sizes.map(size => [size, Number(stock[size] ?? 0)]));
     if (Object.values(newStock).some(quantity => !Number.isSafeInteger(quantity) || quantity < 0)) {
       setMessage({ error: true, text: 'Ingresa cantidades enteras iguales o mayores a cero.' });
@@ -47,12 +50,19 @@ function InventoryRow({ product, reload }) {
     setBusy(true);
     setMessage(null);
     try {
+      const nextCost = draft?.cost === undefined ? undefined : (cost === '' ? null : costUnits(cost, 'COP'));
       await runTransaction(db, async transaction => {
         const productRef = doc(db, 'productos', product.id);
         const snapshot = await transaction.get(productRef);
         if (!snapshot.exists()) throw Error('El producto ya no existe.');
         if (inventoryVersion(snapshot.data()) !== version) {
           throw Error('El inventario cambió desde que empezaste a editar. Pulsa Restablecer edición para cargar las existencias más recientes.');
+        }
+        const costRef = doc(db, 'control', colombianCostId(product.id));
+        if (nextCost !== undefined) {
+          const snapshot = await transaction.get(costRef);
+          if ((snapshot.data()?.unitCost ?? null) !== draft.costBaseline) throw Error('El costo cambió. Restablece la edición.');
+          transaction.set(costRef, { kind: 'costo_inventario_colombia', unitCost: nextCost });
         }
         transaction.update(productRef, { stock: newStock });
       });
@@ -94,8 +104,22 @@ function InventoryRow({ product, reload }) {
           }}/>
       </label>)}
     </div>
+    <label style={{display:'grid',gap:4,maxWidth:240}}>
+      Costo unitario (COP)
+      <input type="number" min="0" step="1" style={inp} value={cost} disabled={busy || !costsReady}
+        placeholder="Costo de la prenda" onChange={event => {
+          const { value, validity } = event.target;
+          setMessage(null);
+          setDraft(previous => ({
+            ...previous,
+            version: previous?.version ?? inventoryVersion(product),
+            costBaseline: previous?.cost === undefined ? unitCost ?? null : previous.costBaseline,
+            cost: validity.badInput ? 'inválido' : value,
+          }));
+        }} />
+    </label>
     <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
-      <button type="button" className="btn-primary" disabled={busy} onClick={save}>Guardar existencias</button>
+      <button type="button" className="btn-primary" disabled={busy || !costsReady} onClick={save}>Guardar existencias</button>
       <button type="button" className="btn-outline" disabled={busy} onClick={reset}>Restablecer edición</button>
     </div>
     {message && <p role={message.error ? 'alert' : 'status'} style={{color:message.error ? '#b91c1c' : undefined}}>{message.text}</p>}
@@ -130,13 +154,21 @@ function ManualSale({products}) {
 }
 function OrderCard({order,issuer,reload}){
   const [shipping,setShipping]=useState(String(shippingFor(order.customer.ciudad)||order.domicilio||0)),[paid,setPaid]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [extraFees, setExtraFees] = useState('');
   const pending=order.status==='pendiente';
   async function action(confirming){
     if(busy)return;
     if(confirming&&(!issuer.name||!issuer.document||!issuer.address)){setError('Completa los datos del emisor en Facturas antes de confirmar.');return;}
     if(!confirm(confirming?'¿Confirmar venta y descontar el inventario?':'¿Cancelar esta solicitud?'))return;
     setBusy(true);setError('');
-    try{if(confirming){await confirmOrder(order.id,Number(shipping),paid,issuer);reload();}else await cancelOrder(order.id);}catch(e){setError(e.message);}finally{setBusy(false);}
+    try{if(confirming){await confirmOrder(order.id,Number(shipping),paid,issuer,Number(extraFees || 0));reload();}else await cancelOrder(order.id);}catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  async function receivePayment() {
+    setBusy(true);
+    setError('');
+    try { await markOrderPaid(order.id); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
   }
   const lines=Array.isArray(order.lines)?order.lines:[];
   return <div style={shell}>
@@ -152,14 +184,29 @@ function OrderCard({order,issuer,reload}){
     {pending&&<div style={{display:'grid',gap:10}}>
       <label>Domicilio confirmado (COP)<input style={inp} type="number" min="0" step="1" disabled={!!shippingFor(order.customer.ciudad)} value={shipping} onChange={e=>setShipping(e.target.value)}/></label>
       <label><input type="checkbox" checked={paid} onChange={e=>setPaid(e.target.checked)}/> {order.payment==='transferencia'?'Verifiqué el ingreso de la transferencia en Nu':'Pago recibido (si aplica)'}</label>
+      <label>Gastos adicionales opcionales (COP)<input type="number" style={inp} min="0" step="1" value={extraFees}
+        onChange={event => setExtraFees(event.target.value)} /></label>
       <button disabled={busy||(order.payment==='transferencia'&&!paid)||shipping===''} className="btn-primary" onClick={()=>action(true)}>Confirmar venta y emitir comprobante</button>
       <button disabled={busy} className="btn-outline" onClick={()=>action(false)}>Cancelar pedido</button>
     </div>}
+    {order.status === 'confirmado' && order.invoice && (
+      <p>{order.invoice.paid ? 'Pago confirmado' : 'Pago pendiente de confirmar'}</p>
+    )}
+    {order.status === 'confirmado' && order.invoice && !order.invoice.paid && (
+      <button className="btn-outline" disabled={busy} onClick={receivePayment}>Confirmar pago recibido</button>
+    )}
     {order.invoice&&<button className="btn-primary" onClick={()=>downloadInvoice(order.invoice).catch(e=>setError(e.message))}>Descargar PDF</button>}
     {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
   </div>;
 }
 export default function OperationsPanel({tab,productos,reload}){
+  const [localCosts, setLocalCosts] = useState(null);
+  useEffect(() => {
+    if (tab !== 'inventario') return;
+    return onSnapshot(query(collection(db, 'control'), where('kind', '==', 'costo_inventario_colombia')),
+      snapshot => setLocalCosts(Object.fromEntries(snapshot.docs.map(d => [d.id, d.data().unitCost]))),
+      failure => setError(failure.message));
+  }, [tab]);
   const [orders,setOrders]=useState([]),[error,setError]=useState(''),[search,setSearch]=useState('');
   const [issuer,setIssuer]=useState(defaultIssuer),[transferKey,setTransferKey]=useState(''),[settingsMsg,setSettingsMsg]=useState('');
   useEffect(()=>{
@@ -183,6 +230,6 @@ export default function OperationsPanel({tab,productos,reload}){
       </form><p>Los PDFs son comprobantes comerciales; no constituyen facturas electrónicas DIAN.</p>
     </details>}
     <input style={inp} placeholder={tab==='inventario'?'Buscar producto...':'Buscar por cliente o referencia...'} value={search} onChange={e=>setSearch(e.target.value)}/>
-    {tab==='inventario'?productos.filter(p=>match(p.nombre)).map(p=><InventoryRow key={p.id} product={p} reload={reload}/>):(tab==='facturas'?invoices:orders).filter(o=>match(o.customer?.nombre)||match(o.id)||match(o.invoice?.number)).map(o=><OrderCard key={o.id} order={o} issuer={issuer} reload={reload}/>)}
+    {tab==='inventario'?productos.filter(p=>match(p.nombre)).map(p=><InventoryRow key={p.id} product={p} reload={reload} costsReady={localCosts !== null} unitCost={localCosts?.[colombianCostId(p.id)]}/>):(tab==='facturas'?invoices:orders).filter(o=>match(o.customer?.nombre)||match(o.id)||match(o.invoice?.number)).map(o=><OrderCard key={o.id} order={o} issuer={issuer} reload={reload}/>)}
   </div>;
 }
