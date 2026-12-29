@@ -8,9 +8,10 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage, auth as firebaseAuth } from '@/lib/firebase';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import OperationsPanel from '@/components/OperationsPanel';
+import { FinancePanel, PrivateInventory } from '@/components/PrivateCommerce';
 import {
   Trash2, Plus, Package, X, Image as ImageIcon,
-  LayoutDashboard, Images, Megaphone, LogOut, Pencil, ClipboardList, Receipt,
+  LayoutDashboard, Images, Megaphone, LogOut, Pencil, ClipboardList, Receipt, ChartNoAxesCombined,
 } from 'lucide-react';
 
 const TALLAS_ADULTO = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL'];
@@ -371,6 +372,7 @@ export default function AdminPage() {
   const tabs = [
     { id: 'productos', label: 'Productos', icon: Package, count: productos.length },
     { id: 'inventario', label: 'Inventario', icon: ClipboardList, count: null },
+    { id: 'finanzas', label: 'Finanzas', icon: ChartNoAxesCombined, count: null },
     { id: 'pedidos', label: 'Pedidos', icon: LayoutDashboard, count: null },
     { id: 'facturas', label: 'Facturas', icon: Receipt, count: null },
     { id: 'slides', label: 'Slides del Hero', icon: Images, count: slides.length },
@@ -438,7 +440,13 @@ export default function AdminPage() {
           ))}
         </div>
 
-        {['inventario','pedidos','facturas'].includes(tab) && <OperationsPanel tab={tab} productos={productos} reload={cargarProductos} />}
+        {tab === 'inventario' && (
+          <PrivateInventory>
+            <OperationsPanel tab="inventario" productos={productos} reload={cargarProductos} />
+          </PrivateInventory>
+        )}
+        {tab === 'finanzas' && <FinancePanel />}
+        {['pedidos', 'facturas'].includes(tab) && <OperationsPanel tab={tab} productos={productos} reload={cargarProductos} />}
         {/* ─── TAB PRODUCTOS ─── */}
         {tab === 'productos' && (
           <div style={{ display: 'grid', gap: 24 }}>
