@@ -113,7 +113,7 @@ function InventoryRow({ product, reload, unitCost, costsReady }) {
           setDraft(previous => ({
             ...previous,
             version: previous?.version ?? inventoryVersion(product),
-            costBaseline: previous?.costBaseline ?? unitCost ?? null,
+            costBaseline: previous?.cost === undefined ? unitCost ?? null : previous.costBaseline,
             cost: validity.badInput ? 'inválido' : value,
           }));
         }} />
