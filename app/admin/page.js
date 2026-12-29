@@ -445,7 +445,7 @@ export default function AdminPage() {
             <OperationsPanel tab="inventario" productos={productos} reload={cargarProductos} />
           </PrivateInventory>
         )}
-        {tab === 'finanzas' && <FinancePanel />}
+        {tab === 'finanzas' && <FinancePanel products={productos} />}
         {['pedidos', 'facturas'].includes(tab) && <OperationsPanel tab={tab} productos={productos} reload={cargarProductos} />}
         {/* ─── TAB PRODUCTOS ─── */}
         {tab === 'productos' && (
